@@ -282,7 +282,7 @@ export class ParserMaintenancePlugin extends Plugin {
       task: {
         name: "链接解析缓存清理",
         cron: "0 0 1 * * *",
-        fnc: "cleanCache",
+        fnc: () => this.cleanCache(),
         log: false,
       },
     })

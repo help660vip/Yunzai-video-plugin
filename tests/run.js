@@ -766,7 +766,15 @@ test("Yunzai 入口可由标准 plugin/segment 全局加载", async () => {
   const entry = await import(`../index.js?test=${Date.now()}`)
   assert.equal(new entry.ParserMessagePlugin().priority, 5)
   assert.equal(new entry.ParserCommandPlugin().priority, 3)
-  assert.equal(new entry.ParserMaintenancePlugin().task.cron, "0 0 1 * * *")
+  const maintenance = new entry.ParserMaintenancePlugin()
+  assert.equal(maintenance.task.cron, "0 0 1 * * *")
+  let cleaned = false
+  maintenance.cleanCache = async function () {
+    assert.equal(this, maintenance)
+    cleaned = true
+  }
+  await maintenance.task.fnc()
+  assert.equal(cleaned, true)
   assert.ok(getParser(BilibiliParser))
 })
 
