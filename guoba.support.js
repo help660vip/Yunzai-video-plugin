@@ -69,7 +69,7 @@ const group = label => ({ label, component: "SOFT_GROUP_BEGIN" })
 
 export const guobaSchemas = [
   group("基础与发送"),
-  multiField("parser_send_components", "发送内容组件", legacyComponentOptions, "选择“沿用旧版开关”或显式清单；总结卡片始终保留。"),
+  multiField("parser_send_components", "发送内容组件", legacyComponentOptions, "显式清单可取消总结卡片。开启懒下载时会单独发送卡片。"),
   multiField("parser_forward_components", "合并转发组件", legacyComponentOptions, "选择进入合并转发的组件；清空使用直接发送，“沿用旧版开关”保留兼容模式。"),
   switchField("parser_need_upload", "音视频上传总开关", "兼容旧配置；独立开关显式设置后优先。"),
   switchField("parser_need_upload_audio", "额外上传音频文件"),
@@ -136,7 +136,7 @@ export const guobaSchemas = [
       })),
     },
   },
-  inputField("parser_bili_cdn_region", "CDN 地区"),
+  inputField("parser_bili_cdn_region", "CDN 地区", { help: "default 仅清洗 PCDN。自定义域名优先。" }),
   {
     field: "parser_bili_audio_quality",
     label: "音频音质上限",
@@ -182,13 +182,13 @@ export const guobaSchemas = [
   },
   inputField("parser_custom_font", "自定义字体文件"),
   numberField("parser_custom_font_weight", "标题字体粗细", 100, 1000),
-  inputField("parser_emoji_cdn", "Emoji CDN"),
+  inputField("parser_emoji_cdn", "Emoji CDN", { help: "用于 apple、facebook 图片样式。" }),
   {
     field: "parser_emoji_style",
     label: "Emoji 样式",
     component: "Select",
     componentProps: {
-      options: ["apple", "google", "twitter", "facebook"].map(value => ({
+      options: ["system", "apple", "google", "twitter", "facebook"].map(value => ({
         label: value,
         value,
       })),
@@ -253,10 +253,6 @@ function preparePatch(data) {
       patch[key] = null
       continue
     }
-    if (key === "parser_send_components" && Array.isArray(value)) {
-      patch[key] = [...new Set(["card", ...value])]
-      continue
-    }
     patch[key] = value
   }
   return patch
@@ -273,7 +269,7 @@ export function supportGuoba({ save = saveConfig } = {}) {
     pluginInfo: {
       name: "yunzai-video-plugin",
       title: "Yunzai Video Plugin",
-      description: "33个平台的链接、视频、图文与音乐解析插件",
+      description: "34 个平台的链接、视频、图文与音乐解析插件",
       author: "@help660vip",
       authorLink: "https://github.com/help660vip",
       link: "https://github.com/help660vip/Yunzai-video-plugin",

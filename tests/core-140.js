@@ -21,7 +21,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 
 test("configuration accepts declarative components, per-platform cooldown and validated media rules", () => {
   const value = validateConfig({ parser_send_components: ["video", "video"], parser_forward_components: [], parser_dedup_window_seconds: 0, parser_dedup_platforms: ["x"], parser_media_speedup_rules: ["bilibili:123:1.25", "bilibili:123:Infinity", "unknown:123:2"], parser_bsb_api_base: "https://example.invalid/api", parser_bsb_categories: ["sponsor", "intro"] })
-  assert.deepEqual(value.parser_send_components, ["card", "video"])
+  assert.deepEqual(value.parser_send_components, ["video"])
   assert.deepEqual(value.parser_forward_components, [])
   assert.deepEqual(value.parser_dedup_platforms, ["twitter"])
   assert.equal(value.parser_dedup_window_seconds, 0)
@@ -58,7 +58,7 @@ test("Guoba distinguishes compatibility/all-platform choices from explicitly emp
   assert.equal(saved.parser_send_components, null)
   assert.equal(saved.parser_dedup_platforms, null)
   ui.setConfigData({ parser_send_components: [], parser_forward_components: [], parser_dedup_platforms: [] }, { Result: { ok: () => true } })
-  assert.deepEqual(saved.parser_send_components, ["card"])
+  assert.deepEqual(saved.parser_send_components, [])
   assert.deepEqual(saved.parser_forward_components, [])
   assert.deepEqual(saved.parser_dedup_platforms, [])
 })

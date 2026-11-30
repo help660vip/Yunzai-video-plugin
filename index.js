@@ -32,6 +32,7 @@ import { BilibiliParser } from "./lib/parsers/bilibili.js"
 import { YouTubeParser } from "./lib/parsers/youtube.js"
 import { biliApi } from "./lib/parsers/bilibili-api.js"
 import { registerBuiltinParsers } from "./lib/parsers/index.js"
+import { refreshMiyousheStickers } from "./lib/parsers/miyoushe-sticker-cache.js"
 
 await registerBuiltinParsers()
 
@@ -59,7 +60,7 @@ export class ParserMessagePlugin extends Plugin {
   constructor() {
     super({
       name: "链接分享解析",
-      dsc: "支持 33 个国内外视频、社区和音乐平台的链接分享解析",
+      dsc: "支持 34 个国内外视频、社区和音乐平台的链接分享解析",
       event: "message",
       priority: 5,
       rule: [],
@@ -67,6 +68,7 @@ export class ParserMessagePlugin extends Plugin {
   }
 
   async init() {
+    void refreshMiyousheStickers()
     await cacheIndex.warmup()
     await warmupThemes()
     const cleanup = await scheduleCacheCleanup({ force: true, reason: "startup" })

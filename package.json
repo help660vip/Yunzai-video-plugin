@@ -1,7 +1,7 @@
 {
   "name": "yunzai-plugin-parser",
-  "version": "3.5.1",
-  "description": "支持 33 个平台的 Miao-Yunzai / TRSS-Yunzai 链接分享解析插件",
+  "version": "3.6.0",
+  "description": "支持 34 个平台的 Miao-Yunzai / TRSS-Yunzai 链接分享解析插件",
   "type": "module",
   "main": "index.js",
   "engines": {
@@ -13,14 +13,17 @@
     "render:fixtures": "node scripts/render-fixtures.js"
   },
   "dependencies": {
+    "@fontsource/noto-color-emoji": "5.3.2",
     "cheerio": "1.0.0-rc.12",
     "emoji-regex": "9.2.2",
     "fflate": "0.8.2",
     "got-scraping": "4.1.1",
+    "markdown-it": "14.3.3",
     "node-fetch": "3.3.2",
     "protobufjs": "7.5.4",
     "pngjs": "7.0.0",
     "qrcode": "1.5.4",
+    "twemoji-colr-font": "15.0.3",
     "yaml": "2.8.1"
   },
   "peerDependencies": {

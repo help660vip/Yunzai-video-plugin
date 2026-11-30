@@ -81,7 +81,7 @@ parser_bili_video_quality: 80
 # B站音频音质上限：30216(64K)、30232(132K)、30280(192K)、30250(Dolby)、30251(Hi-Res)。
 parser_bili_audio_quality: 30280
 
-# B站下载 CDN 地区；内置线路为 zh、en、ja、proxy。
+# B站下载 CDN 地区；default 仅清洗 PCDN，其他线路为 zh、en、ja、proxy。
 parser_bili_cdn_region: zh
 
 # 自定义 B站 bilivideo.com CDN 域名，不含协议、端口或路径；null 使用地区配置。
@@ -107,7 +107,8 @@ parser_custom_font: null
 # 用户名与标题字体粗细。
 parser_custom_font_weight: 700
 
-# Emoji 图片 CDN 与样式。样式可选 apple、google、twitter、facebook。
+# Emoji 样式：system 使用系统字体，google / twitter 使用本地字体。
+# apple / facebook 使用 Emoji 图片 CDN。
 parser_emoji_cdn: https://emojicdn.elk.sh
 parser_emoji_style: facebook
 
@@ -177,7 +178,7 @@ parser_dedup_window_seconds: 30
 parser_dedup_platforms: null # null 检查全部平台；[] 不检查；0 秒窗口只抑制并发重复
 
 # 声明式发送组件，null 沿用上面的旧开关；显式清单优先
-# 可选 card/url/embed/content/cover/video/audio，card 始终保留
+# 可选 card/url/embed/content/cover/video/audio，懒下载始终单独发送 card
 parser_send_components: null
 parser_forward_components: null
 

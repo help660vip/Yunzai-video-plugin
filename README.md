@@ -65,6 +65,7 @@
 | **汽水音乐** | ✓ | — | — | — | ✓ |
 | **酷我音乐** | ✓ | ✓ | — | — | ✓ |
 | **QQ音乐** | ✓ | — | — | — | ✓ |
+| **咪咕音乐** | ✓ | ✓ | — | — | ✓ |
 
 > **标识说明**
 >
@@ -115,7 +116,8 @@ pnpm --dir ./plugins/yunzai-video-plugin install
 ## 特性
 
 - 发链接即用：自动从普通文本、引用消息和 QQ JSON 分享卡片中提取链接，默认解析后立即下载并发送媒体。
-- 33 个平台：统一处理短链、图文、视频、音乐、评论与楼中楼、贴纸、Live Photo、引用、投票、AI 摘要和链接卡。
+- 34 个平台：统一处理短链、图文、视频、音乐、评论与楼中楼、贴纸、Live Photo、引用、投票、AI 摘要和链接卡。
+- 支持抖音文章及分享口令、微博混合媒体。米游社表情列表自动更新并保留本地缓存。
 - 有序富文本：文本、图片、视频、贴纸、链接与引用保持原有顺序，支持九宫格和长文本转发。
 - 稳定下载：动态媒体 URL 使用稳定缓存键并按文件特征识别真实格式；支持 identity 编码、严格断点续传、多 CDN 轮换、音频格式自动修正、流式大小限制、重试、FFmpeg 合并、HLS 转封装和失败降级。
 - 媒体预处理：按平台与作者调整音视频倍速，可接入 B站空降辅助服务裁切或静音指定片段，处理后的媒体独立缓存。
@@ -210,7 +212,7 @@ parser_download_command:
 
 `parser_need_upload` 是兼容旧版的音视频总开关。配置文件中显式设置 `parser_need_upload_audio` 或 `parser_need_upload_video` 时，独立开关优先。
 
-发送内容组件使用 `card`、`url`、`embed`、`content`、`cover`、`video`、`audio` 标识。显式配置清单时优先采用清单，总结卡片 `card` 始终保留；未选择的媒体组件不会启动下载。`parser_forward_components: []` 直接发送内容，超长文本仍按适配器限制拆分。示例：
+发送内容组件使用 `card`、`url`、`embed`、`content`、`cover`、`video`、`audio` 标识。使用显式清单时，移除 `card` 即可跳过卡片渲染。开启懒下载时会先单独发送卡片。`parser_forward_components: []` 直接发送内容，超长文本仍按适配器限制拆分。
 
 ```yaml
 parser_send_components: [card, content, cover, video, audio]
@@ -222,6 +224,12 @@ parser_media_transcode_concurrency: 1
 ```
 
 倍速规则为 `平台:作者ID:倍速`，范围为 0.1～16 倍。B站空降辅助默认关闭；同时填写 `parser_bsb_api_base` 服务地址和 `parser_bsb_categories` 分类后，才会请求标注并处理媒体。处理需要 FFmpeg，原始下载缓存会保留供其他请求复用。
+
+`parser_bili_cdn_region: default` 优先保留原始非 PCDN 线路。配置自定义 CDN 域名后优先尝试该域名。
+
+`parser_emoji_style` 支持 `system`、`twitter`、`google`、`apple` 和 `facebook`。系统模式使用系统彩色字体并以 Twemoji 兜底，Twitter 和 Google 样式使用本地字体。Apple 和 Facebook 样式使用配置的 Emoji 图片 CDN。
+
+抖音分享口令通过公共解析接口换取作品 ID。咪咕音乐使用官方公开试听线路，音频可用性以平台返回为准。
 
 </details>
 
@@ -303,7 +311,7 @@ git diff --check
 ├─ index.js          # Yunzai 插件入口、命令与定时任务
 ├─ config/           # 用户配置
 ├─ lib/core/         # 模型、注册、下载、缓存、安全与消息适配
-├─ lib/parsers/      # 33 个平台解析器
+├─ lib/parsers/      # 34 个平台解析器
 ├─ lib/render/       # 纯文本与 Puppeteer 信息卡渲染
 ├─ resources/        # 字体、图标和兜底资源
 ├─ scripts/          # 开发检查脚本
