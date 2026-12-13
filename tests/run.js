@@ -228,7 +228,7 @@ test("内置解析器注册并匹配原触发边界", async () => {
   assert.equal(matchUrl("https://www.xiaohongshu.com/discovery/item/1234567890abcdef12345678")?.ParserClass, XiaohongshuParser)
 })
 
-test("全部 34 个平台均注册并路由分享 URL", async () => {
+test("全部 35 个平台均注册并路由分享 URL", async () => {
   await registerBuiltinParsers()
   const samples = {
     acfun: "https://www.acfun.cn/v/ac123",
@@ -255,6 +255,7 @@ test("全部 34 个平台均注册并路由分享 URL", async () => {
     netease: "https://music.163.com/song?id=1",
     qsmusic: "https://qishui.douyin.com/s/abc/",
     qqmusic: "https://y.qq.com/n/ryqq_v2/songDetail/0039MnYb0qxYhV",
+    skyland: "https://www.skland.com/article?id=1",
     taptap: "https://www.taptap.cn/moment/1",
     tieba: "https://tieba.baidu.com/p/1",
     tiktok: "https://www.tiktok.com/@demo/video/1",
@@ -266,7 +267,7 @@ test("全部 34 个平台均注册并路由分享 URL", async () => {
     zhihu: "https://www.zhihu.com/question/1/answer/2",
     zlb: "https://zlb.ink/t/topic/1",
   }
-  assert.equal(Object.keys(samples).length, 34)
+  assert.equal(Object.keys(samples).length, 35)
   for (const [platform, url] of Object.entries(samples)) {
     assert.equal(matchUrl(url)?.parser.platform.name, platform, platform + " 路由失败")
   }

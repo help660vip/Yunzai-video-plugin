@@ -93,6 +93,8 @@ export const guobaSchemas = [
   switchField("parser_video_in_forward", "视频加入合并转发", "适配器上传失败时自动尝试单独发送。"),
   numberField("parser_forward_text_threshold", "长文本转发阈值", 0, 4500),
   numberField("parser_max_comments", "最大评论数", 0, 20),
+  numberField("parser_stats_max_days", "统计查询最大天数", 1, 36600),
+  numberField("parser_stats_top_targets", "统计会话排行数量", 1, 36600),
   numberField("parser_max_retries", "下载重试次数", 0, 20),
   switchField("parser_live_photo", "转换 Live Photo"),
 

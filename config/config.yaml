@@ -129,6 +129,9 @@ parser_forward_text_threshold: 1000
 
 # 最大评论数，最大有效值为 20；0 表示不请求或展示评论。
 parser_max_comments: 5
+# 解析统计查询的最大天数与全局榜单展示的会话数
+parser_stats_max_days: 365
+parser_stats_top_targets: 10
 
 # 最大下载重试次数。
 parser_max_retries: 3

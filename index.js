@@ -5,9 +5,13 @@ import QRCode from "qrcode"
 import { resultCache } from "./lib/core/cache.js"
 import { cacheLifecycle, scheduleCacheCleanup } from "./lib/core/cache-lifecycle.js"
 import { cacheIndex } from "./lib/core/cache-index.js"
-import { warmupThemes } from "./lib/render/renderer.js"
+import { closeRenderer, warmupThemes } from "./lib/render/renderer.js"
+import { sendStats } from "./lib/render/stats.js"
+import { parseStats } from "./lib/core/parse-stats.js"
+import { dedupScope } from "./lib/core/dedup.js"
 import { config, onConfigChange } from "./lib/core/config.js"
 import { downloader } from "./lib/core/downloader.js"
+import { TipError } from "./lib/core/errors.js"
 import { handleParserEvent } from "./lib/core/engine.js"
 import { isEnabled, setEnabled } from "./lib/core/group-filter.js"
 import { shouldBlockResult, BLOCKED_CONTENT_MESSAGE } from "./lib/core/safety.js"
@@ -18,7 +22,7 @@ import {
 } from "./lib/core/lazy.js"
 import { log } from "./lib/core/logger.js"
 import { cacheDir } from "./lib/core/paths.js"
-import { enabledPlatforms, getParser } from "./lib/core/registry.js"
+import { closeParsers, enabledPlatforms, getParser, startParsers } from "./lib/core/registry.js"
 import {
   imageSegment,
   reaction,
@@ -32,7 +36,7 @@ import { BilibiliParser } from "./lib/parsers/bilibili.js"
 import { YouTubeParser } from "./lib/parsers/youtube.js"
 import { biliApi } from "./lib/parsers/bilibili-api.js"
 import { registerBuiltinParsers } from "./lib/parsers/index.js"
-import { refreshMiyousheStickers } from "./lib/parsers/miyoushe-sticker-cache.js"
+import { QQMusicParser } from "./lib/parsers/music.js"
 
 await registerBuiltinParsers()
 
@@ -45,6 +49,9 @@ function commandRules() {
     { reg: "^关闭解析(?:\\s+[^\\s]+)?$", fnc: "disableParser", permission: "admin" },
     { reg: "^bm(?:\\s+.*)?$", fnc: "bilibiliMusic" },
     { reg: "^blogin$", fnc: "bilibiliLogin", permission: "master" },
+    { reg: "^qqlogin(?:\\s+.*)?$", fnc: "qqMusicLogin", permission: "master" },
+    { reg: "^解析统计(?:\\s+.*)?$", fnc: "sessionStats", permission: "admin" },
+    { reg: "^全局解析统计(?:\\s+.*)?$", fnc: "globalStats", permission: "master" },
   ]
   if (hasYtDlp) rules.splice(3, 0, { reg: "^ym(?:\\s+.*)?$", fnc: "youtubeMusic" })
   if (config.parser_lazy_download) {
@@ -60,7 +67,7 @@ export class ParserMessagePlugin extends Plugin {
   constructor() {
     super({
       name: "链接分享解析",
-      dsc: "支持 34 个国内外视频、社区和音乐平台的链接分享解析",
+      dsc: "支持 35 个国内外视频、社区和音乐平台的链接分享解析",
       event: "message",
       priority: 5,
       rule: [],
@@ -68,7 +75,8 @@ export class ParserMessagePlugin extends Plugin {
   }
 
   async init() {
-    void refreshMiyousheStickers()
+    await startParsers()
+    if (!process.listeners("beforeExit").includes(shutdownPlugin)) process.once("beforeExit", shutdownPlugin)
     await cacheIndex.warmup()
     await warmupThemes()
     const cleanup = await scheduleCacheCleanup({ force: true, reason: "startup" })
@@ -86,10 +94,18 @@ export class ParserMessagePlugin extends Plugin {
     try {
       return await handleParserEvent(e || this.e)
     } catch (error) {
+      if (error instanceof TipError) {
+        await (e || this.e).reply(error.message)
+        return "return"
+      }
       log.error("[parser] 链接解析失败", error)
       return "return"
     }
   }
+}
+
+async function shutdownPlugin() {
+  await Promise.allSettled([closeParsers(), closeRenderer(), parseStats.writes])
 }
 
 export class ParserCommandPlugin extends Plugin {
@@ -110,6 +126,50 @@ export class ParserCommandPlugin extends Plugin {
 
   async enableParser() {
     return this.changeParserState(true)
+  }
+
+  async sessionStats() {
+    const e = this.e
+    const master = Boolean(e.isMaster || e.master)
+    if (e.isGroup || e.group_id != null) {
+      if (!e.atBot || !(master || e.isAdmin || ["owner", "admin"].includes(e.sender?.role))) return false
+    } else if (!master) return false
+    const target = dedupScope(e)
+    if (!target) return false
+    return this.showStats(target)
+  }
+
+  async globalStats() {
+    if (!(this.e.isMaster || this.e.master) || ((this.e.isGroup || this.e.group_id != null) && !this.e.atBot)) return false
+    return this.showStats(null)
+  }
+
+  async showStats(target) {
+    const arg = String(this.e.msg || "").trim().split(/\s+/).slice(1).join(" ")
+    const days = arg ? (/^\d+$/.test(arg) ? Number(arg) : 0) : Math.min(7, config.parser_stats_max_days)
+    if (days < 1 || days > config.parser_stats_max_days) return this.reply(`天数需在 1 至 ${config.parser_stats_max_days} 之间`)
+    return sendStats(this.e, await parseStats.query(days, target))
+  }
+
+  async qqMusicLogin() {
+    const e = this.e
+    if (e.isGroup || e.group_id != null || !(e.isMaster || e.master)) return false
+    const parser = getParser(QQMusicParser)
+    if (!parser) return false
+    const way = String(e.msg || "").trim().split(/\s+/).slice(1).join(" ").toLowerCase() || "qq"
+    if (!["qq", "wx", "微信"].includes(way)) return this.reply("用法：qqlogin [qq|wx]，默认使用 QQ 扫码。")
+    try {
+      const loggedIn = await parser.login(way === "微信" ? "wx" : way, {
+        sendQr: async (bytes, tip) => this.reply([tip, await imageSegment(bytes)]),
+        sendStatus: message => this.reply(message),
+      })
+      if (loggedIn) {
+        resultCache.clear()
+        clearLazyResults()
+      }
+    } catch {
+      await this.reply("QQ 音乐登录未完成，请稍后重新扫码。")
+    }
   }
 
   async disableParser() {

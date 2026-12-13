@@ -47,6 +47,7 @@
 | **网易 BUFF** | ✓ | ✓ | ✓ | — | — |
 | **酷安** | ✓ | ✓ | — | — | — |
 | **虎扑** | ✓ | ✓ | ✓ | — | ✓ |
+| **森空岛** | ✓ | ✓ | ✓ | — | — |
 | **米游社** | ✓ | ✓ | ✓ | — | — |
 | **豆瓣** | ✓ | ✓ | ✓ | — | — |
 | **5EPlay** | ✓ | ✓ | ✓ | — | — |
@@ -116,8 +117,8 @@ pnpm --dir ./plugins/yunzai-video-plugin install
 ## 特性
 
 - 发链接即用：自动从普通文本、引用消息和 QQ JSON 分享卡片中提取链接，默认解析后立即下载并发送媒体。
-- 34 个平台：统一处理短链、图文、视频、音乐、评论与楼中楼、贴纸、Live Photo、引用、投票、AI 摘要和链接卡。
-- 支持抖音文章及分享口令、微博混合媒体。米游社表情列表自动更新并保留本地缓存。
+- 35 个平台：统一处理短链、图文、视频、音乐、评论与楼中楼、贴纸、Live Photo、引用、投票、AI 摘要和链接卡。
+- 支持抖音文章及分享口令、微博混合媒体。森空岛和米游社的社区表情通过统一 CDN 加载。
 - 有序富文本：文本、图片、视频、贴纸、链接与引用保持原有顺序，支持九宫格和长文本转发。
 - 稳定下载：动态媒体 URL 使用稳定缓存键并按文件特征识别真实格式；支持 identity 编码、严格断点续传、多 CDN 轮换、音频格式自动修正、流式大小限制、重试、FFmpeg 合并、HLS 转封装和失败降级。
 - 媒体预处理：按平台与作者调整音视频倍速，可接入 B站空降辅助服务裁切或静音指定片段，处理后的媒体独立缓存。
@@ -188,6 +189,7 @@ R18 拦截默认开启，但**只检查配置列表内的海外平台**：`twitt
 | 下载 | `parser_lazy_download*`、`parser_download_command`、`parser_live_photo` | 懒下载及 Live Photo |
 | 过滤 | `parser_disabled_platforms`、`parser_blacklist_users`、群名单、R18 配置 | 解析范围和安全门 |
 | 缓存 | `parser_cache_retention_hours`、`parser_cache_max_mb` | 默认保留 24 小时，最大 1 GiB |
+| 统计 | `parser_stats_max_days`、`parser_stats_top_targets` | 默认最多查询 365 天，全局榜单显示前 10 个会话 |
 | 去重 | `parser_dedup_enabled`、`parser_dedup_window_seconds`、`parser_dedup_platforms` | 同机器人、同群默认 30 秒静默去重；可按平台选择，设为 0 秒只抑制并发重复 |
 | 预处理 | `parser_media_speedup_rules`、`parser_media_transcode_concurrency` | 按作者倍速及媒体处理并发数 |
 | 空降辅助 | `parser_bsb_api_base`、`parser_bsb_categories` | 可选 B站标注服务与参与处理的片段分类 |
@@ -239,6 +241,7 @@ parser_media_transcode_concurrency: 1
 >
 > Cookie、Access Key 和 Refresh Token 具有账号权限，配置与登录数据以明文存储。请勿截图分享、提交到 GitHub 或发送给不可信第三方；反馈问题前务必脱敏。
 
+- QQ 音乐扫码凭据保存在 `data/qqmusic/credential.json`。统计按日保存在 `data/stats/`，仅记录时间、平台、会话及解析成功状态。同一会话内被去重的请求和被安全策略拦截的内容不计入统计。
 - `blogin` 获取的 B站 Cookie 保存在 `data/bilibili_cookies.json`，App 登录凭据（Access Key / Refresh Token）保存在 `data/bilibili_access.json`。
 - 配置 Linux Do Cookie 后，服务端轮换的会话 Cookie 会保存到 `data/linuxdo_cookies.txt`；更换账号身份 Cookie 时会自动切换会话。
 - 配置有效 B站登录凭据后，插件会同步该账号的 B站用户黑名单，并在解析前拦截其中的 UP 主内容。
@@ -256,6 +259,9 @@ parser_media_transcode_concurrency: 1
 | `@机器人 关闭解析 [目标]` | 可选 `group:群号` / `user:用户号` | 当前群可由主人 / 群主 / 管理员操作；指定目标仅主人 | 为当前会话或指定目标关闭解析 |
 | `bm BV号 [分P]` | BV 号，可选分P序号 | 全部用户 | 提取 B站音频并发送语音 |
 | `ym YouTube链接` | YouTube 链接 | 全部用户，需 `yt-dlp` | 提取 YouTube 音频并发送语音 |
+| `qqlogin [qq\|wx]` | 默认 QQ，可选微信 | 仅主人私聊 | 扫码登录 QQ 音乐后，按账号可用音质解析歌曲 |
+| `解析统计 [天数]` | 默认 7 天 | 群内 @ 机器人，群主、管理员或机器人主人；私聊仅主人 | 查看当前会话的解析次数、成功率、平台及时间分布 |
+| `全局解析统计 [天数]` | 默认 7 天 | 机器人主人，群内需 @ 机器人 | 查看所有会话统计及排行 |
 | `blogin` | 无 | 仅主人私聊 | 扫码获取并保存 B站凭据 |
 | `xz` / `下载` | 无 | 开启懒下载后、原请求用户 | 下载最近一次等待中的解析媒体 |
 
@@ -311,7 +317,7 @@ git diff --check
 ├─ index.js          # Yunzai 插件入口、命令与定时任务
 ├─ config/           # 用户配置
 ├─ lib/core/         # 模型、注册、下载、缓存、安全与消息适配
-├─ lib/parsers/      # 34 个平台解析器
+├─ lib/parsers/      # 35 个平台解析器
 ├─ lib/render/       # 纯文本与 Puppeteer 信息卡渲染
 ├─ resources/        # 字体、图标和兜底资源
 ├─ scripts/          # 开发检查脚本

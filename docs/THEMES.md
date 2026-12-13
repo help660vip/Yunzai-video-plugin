@@ -56,6 +56,10 @@
 
 统计的额外项目为 `stats.extra` 数组，每项包含 `key`、`label`、`value`。标准统计字段为 `view_count`、`like_count`、`comment_count`、`collect_count`、`share_count`。
 
+### 解析统计模板
+
+主题目录可提供 `stats.html`。统计命令传入 `theme`、`theme_id`、`meta` 与 `stats`。其中 `stats.total` 包含 `success`、`failure`、`total` 和百分比 `rate`，`stats.chart.bars` 与 `stats.hourly` 分别提供日期分桶和 24 小时分布。`stats.platforms` 给出平台排行，全局查询还会填充 `stats.targets`。省略这个模板时使用内置统计卡片。
+
 ## 安全与兼容
 
 主题只能读取自身目录内的静态资源，拒绝路径越界和越界符号链接。浏览器脚本和外部网络请求禁用，模板中的数据不能通过主题请求发送到外部服务器。样式文件、主题模板与主题配置在下次渲染时重新读取。

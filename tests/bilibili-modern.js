@@ -173,6 +173,61 @@ test("Comment processing pins, deduplicates and preserves reply authors and emot
   assert.equal(comments[0].replies[0].parentAuthor, comments[0].author)
 })
 
+test("Forwarded dynamic galleries send the original images once and keep the summary text", () => {
+  const images = [{ url: "https://example.invalid/first.png" }, { url: "https://example.invalid/second.png" }]
+  const quoted = { blocks: [
+    { summary: { body: { text: { nodes: [{ word: { text: "摘要" } }] } }, images } },
+    { media: { gallery: { images } } },
+  ] }
+  const result = buildBiliPost(new BilibiliParser(), { blocks: [{ media: { forwarded: { post: quoted } } }] })
+  assert.equal(result.repost.content[0], "摘要")
+  assert.deepEqual(result.repost.imageContents.map(image => image.pathTask.url), images.map(image => image.url))
+})
+
+test("Text shares match valid BV and AV identifiers while preserving explicit pages", () => {
+  clearRegistryForTests()
+  registerParser(BilibiliParser)
+  const id = "BV1xx411c7mD"
+  assert.equal(matchUrl("分享【" + id + "】的简介").match.groups.bvid, id)
+  assert.equal(matchUrl("分享 " + id + " 40。").match.groups.pageNum, "40")
+  assert.equal(matchUrl("推荐 av1234567 3。").match.groups.pageNum, "3")
+  assert.equal(matchUrl("https://m.bilibili.com/video/" + id + "?p=4").params.p, "4")
+  for (const invalid of ["BV0xx411c7mD", "BV1xx411c7mO", id + "extra", "haveav1234567"]) assert.equal(matchUrl(invalid), null)
+})
+
+test("Activity-season gRPC video metadata supplies pages, the author and the BV identifier", async () => {
+  const original = biliApi.videoDetail
+  try {
+    const activity = { video: { aid: "17", title: "活动稿件", author: { id: "42", name: "UP" } },
+      bvid: avToBv("17"), pages: [{ video: { cid: "18", title: "分集", duration: 30 } }] }
+    const type = biliProtoType("VideoResponse")
+    assert.equal(type.fields.activitySeason.id, 37)
+    assert.equal(biliProtoType("ActivitySeason").fields.bvid.id, 7)
+    const roundTrip = value => type.toObject(type.decode(type.encode(type.fromObject(value)).finish()), { longs: String })
+    biliApi.videoDetail = async () => roundTrip({ activitySeason: activity })
+    const parser = new BilibiliParser()
+    const info = await parser.videoInfo({ avid: "17" })
+    assert.equal(info.bvid, activity.bvid)
+    assert.equal(info.owner.mid, "42")
+    assert.equal(info.pages[0].cid, "18")
+    biliApi.videoDetail = async () => roundTrip({ ...activity, video: { ...activity.video, title: "普通稿件" }, activitySeason: activity })
+    assert.equal((await parser.videoInfo({ avid: "17" })).title, "普通稿件")
+  } finally { biliApi.videoDetail = original }
+})
+
+test("Bangumi episode cards embed the specified episode and season cards keep their season URL", async () => {
+  const original = biliApi.bangumi
+  try {
+    biliApi.bangumi = async () => ({ title: "番剧" })
+    const parser = new BilibiliParser()
+    const episode = await parser.parseBangumi({ epId: "17" })
+    assert.equal(episode.embedUrl, "https://player.bilibili.com/player.html?episodeId=17&autoplay=1&poster=1")
+    const season = await parser.parseBangumi({ seasonId: "18" })
+    assert.equal(season.embedUrl, null)
+    assert.match(season.url, /\/ss18$/)
+  } finally { biliApi.bangumi = original }
+})
+
 test("New URL routes support episodes, seasons, watchlater, search and users", () => {
   clearRegistryForTests()
   registerParser(BilibiliParser)
@@ -247,6 +302,30 @@ test("Video metadata keeps lazy tasks, selected page identity and source size", 
   assert.equal(result.video.cover.promise, null)
   assert.equal(result.video.sizeBytes, 1024)
   assert.match(result.embedUrl, /p=1$/)
+})
+
+test("Changing accounts during Bilibili startup discards a late blacklist response", async () => {
+  const original = biliApi.accessCredential
+  try {
+    const parser = new BilibiliParser()
+    let active = "first"
+    let finish, started
+    const firstStarted = new Promise(resolve => { started = resolve })
+    biliApi.accessCredential = async () => ({ accessKey: active })
+    parser.readyCredential = async () => null
+    parser.loadBlackList = () => {
+      if (active === "second") return Promise.resolve(new Set([2]))
+      started()
+      return new Promise(resolve => { finish = resolve })
+    }
+    const prewarm = parser.onStartup()
+    await firstStarted
+    active = "second"
+    assert.deepEqual(await parser.ensureBlackList(), new Set([2]))
+    finish(new Set([1]))
+    await prewarm
+    assert.deepEqual(await parser.ensureBlackList(), new Set([2]))
+  } finally { biliApi.accessCredential = original }
 })
 
 test("Native dynamic and Opus routes retain exact identities and comment types", async () => {

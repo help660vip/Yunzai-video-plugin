@@ -30,7 +30,6 @@ import { DouyinParser } from "../lib/parsers/douyin.js"
 import { HeyboxApiParser, heyboxInternals } from "../lib/parsers/heybox-api.js"
 import { KuaishouParser } from "../lib/parsers/kuaishou.js"
 import { MiyousheApiParser } from "../lib/parsers/miyoushe-api.js"
-import { MIYOUSHE_STICKERS } from "../lib/parsers/miyoushe-stickers.js"
 import { TwitterParser } from "../lib/parsers/twitter.js"
 import { YouTubeParser } from "../lib/parsers/youtube.js"
 
@@ -433,14 +432,11 @@ test("米游社有序富文本支持链接卡、贴纸、B站嵌入与评论", (
   assert.ok(result.content.some(item => item instanceof ImageContent))
   assert.equal(result.comments[0].replies.length, 1)
   const sticker = result.content.find(item => item instanceof StickerContent)
-  assert.equal(sticker.pathTask.url, MIYOUSHE_STICKERS["星谷米游姬-好耶"])
-  assert.equal(Object.keys(MIYOUSHE_STICKERS).length, 3178)
-  assert.deepEqual(
-    new MiyousheApiParser().buildStructured(
-      JSON.stringify([{ insert: "_(不存在的测试表情)" }]),
-    ),
-    ["_(不存在的测试表情)"],
-  )
+  assert.equal(decodeURI(sticker.pathTask.url), "https://sticker.sokoko.org/assets/miyoushe/星谷米游姬-好耶")
+  assert.equal(sticker.size, "medium")
+  const [newSticker] = new MiyousheApiParser().buildStructured([{ insert: "_(新的表情)" }])
+  assert.equal(newSticker.description, "[新的表情]")
+  assert.equal(newSticker.pathTask.promise, null)
 })
 
 test("YouTube 频道接口失败时保留 yt-dlp 作者和媒体任务", async () => {
@@ -562,7 +558,7 @@ test("音频格式修正不可用时回退原始媒体", async () => {
 
 test("链接预览使用自适应高度，避免固定高度拉伸", () => {
   const source = fs.readFileSync(
-    new URL("../lib/render/renderer.js", import.meta.url),
+    new URL("../lib/render/card.js", import.meta.url),
     "utf8",
   )
   assert.match(source, /\.link-preview\{[^}]*height:auto/)

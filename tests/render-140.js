@@ -165,7 +165,8 @@ test("built-in music cards use static progress, lyrics and prepared speedup", as
   const html = pages[pages.length - 1].html
   assert.match(html, /class="result music/); assert.match(html, /静态播放进度条/)
   assert.match(html, /1:30/); assert.match(html, />2x</)
-  assert.match(html, /<p>第一行<\/p>/); assert.doesNotMatch(html, /<p>七<\/p>/)
+  assert.match(html, /<p>第一行<\/p>/)
+  assert.match(html, /<p>七<\/p>/)
   assert.match(html, /Music &lt;title&gt;/); assert.match(html, /data-parser-icons/)
   assert.doesNotMatch(html, /<(?:audio|script)\b/); assert.doesNotMatch(html, /<p>\[00:01/)
   const data = await buildThemeData(result)

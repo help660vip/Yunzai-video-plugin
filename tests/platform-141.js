@@ -4,7 +4,6 @@ import { http } from "../lib/core/http.js"
 import { BaseParser, getParser, matchUrl, registerParser } from "../lib/core/registry.js"
 import { sanitizeBiliStreamUrls } from "../lib/parsers/bilibili-cdn.js"
 import { registerBuiltinParsers } from "../lib/parsers/index.js"
-import { miyousheSticker, parseMiyousheStickerSets, refreshMiyousheStickers } from "../lib/parsers/miyoushe-sticker-cache.js"
 import { applyEmojiFont } from "../lib/render/emoji.js"
 import { renderAndSend } from "../lib/render/renderer.js"
 import { browserManager } from "../lib/render/browser-manager.js"
@@ -77,8 +76,20 @@ try {
   assert.equal(music.imageContents[0].needSend, false)
   assert.equal(music.comments.length, 1)
   assert.equal(music.comments[0].replies[0].parentAuthor.name, "评论者")
-  assert.equal(audioRequests, 0)
+  assert.equal(audioRequests, 1)
+  assert.equal(music.audioContents[0].pathTask.promise, null)
   assert.equal(await migu.parser.resolveAudio("id", "fixture"), "https://cdn.migu.cn/sample.mp3")
+  const attemptedQualities = []
+  http.request = async (_url, { params }) => {
+    attemptedQualities.push(params.toneFlag)
+    return { status: 403, headers: new Map() }
+  }
+  assert.equal(await migu.parser.resolveAudio("id", "fixture", "HQ"), null)
+  assert.deepEqual(attemptedQualities, ["HQ", "PQ"])
+  const restricted = await parse(migu)
+  assert.equal(restricted.audioContents.length, 0)
+  assert.equal(restricted.text, "[00:10.00]歌词")
+  assert.equal(restricted.comments.length, 1)
   console.log("PASS Migu preserves share IDs, metadata, comments and lazy audio")
   Object.assign(http, originalHttp)
 
@@ -115,19 +126,12 @@ try {
   assert.equal(matchUrl(miguUrl), null)
   assert.equal(getParser(DisabledParser), undefined)
   assert.equal(starts, 0)
-  http.request = async () => { throw new Error("disabled sticker fetch") }
-  await refreshMiyousheStickers()
+  assert.equal(matchUrl("https://www.miyoushe.com/ys/article/1"), null)
   config.parser_disabled_platforms = []
   assert(getParser(DisabledParser))
   assert.equal(starts, 1)
   Object.assign(http, originalHttp)
-  const stickerUrl = "https://bbs-static.miyoushe.com/emote.png"
-  assert.deepEqual([...parseMiyousheStickerSets({ retcode: 0, data: { list: [
-    { list: [{ name: "表情", icon: stickerUrl }, { name: "非法", icon: image }] },
-  ] } })], [["表情", stickerUrl]])
-  assert.equal(parseMiyousheStickerSets({ retcode: 2 }).size, 0)
-  assert.equal(miyousheSticker("constructor"), null)
-  console.log("PASS disabled parsers and validated sticker catalogs")
+  console.log("PASS disabled parsers and routes")
 
   for (const style of ["system", "twitter", "google"]) {
     const fonts = new Map()

@@ -14,7 +14,6 @@ import { runProcess } from "../lib/core/utils.js"
 import { sanitizeBiliStreamUrls } from "../lib/parsers/bilibili-cdn.js"
 import { DouyinParser } from "../lib/parsers/douyin.js"
 import { MiyousheApiParser } from "../lib/parsers/miyoushe-api.js"
-import { MIYOUSHE_STICKERS } from "../lib/parsers/miyoushe-stickers.js"
 import { TiebaApiParser, tiebaInternals } from "../lib/parsers/tieba-api.js"
 import { TwitterParser } from "../lib/parsers/twitter.js"
 
@@ -297,7 +296,7 @@ test("贴吧使用官方表情 CDN、链接卡和视频内容，评论保持接�
   assert.deepEqual(comments.map(comment => comment.author.name), ["普通用户", "楼主"])
 })
 
-test("抖音视频使用原比例封面，米游社表情资源映射完整", () => {
+test("抖音视频使用原比例封面", () => {
   const result = new DouyinParser().buildWorkResult({
     aweme_id: "cover-1", share_info: { share_desc: "", share_desc_info: "测试" },
     author: {}, statistics: {}, video: {
@@ -308,9 +307,6 @@ test("抖音视频使用原比例封面，米游社表情资源映射完整", ()
     },
   })
   assert.equal(result.videoContents[0].cover.url, "https://img.invalid/original.jpg")
-  assert.equal(Object.keys(MIYOUSHE_STICKERS).length, 3178)
-  assert.ok(MIYOUSHE_STICKERS["星谷米游姬-好耶"])
-  assert.ok(MIYOUSHE_STICKERS["小小月兔-爱心"])
 })
 
 let failures = 0

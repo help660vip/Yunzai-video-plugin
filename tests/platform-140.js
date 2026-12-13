@@ -81,26 +81,79 @@ test("Netease resolves relative audio redirects and tolerates unavailable lyric"
   })
 })
 
-test("Netease distinguishes missing, paid and copyright-restricted songs", async () => {
-  for (const [songs, location, expected] of [
-    [[], media, /没有查到/],
-    [[{ ...neteaseSong, fee: 1 }], "/404/", /VIP 或付费/],
-    [[neteaseSong], "/404", /版权限制/],
-  ]) {
-    await withHttp({ json: async () => ({ code: 200, songs }), request: async () =>
-      new Response(null, { status: 302, headers: { location } }) }, async () => {
-      await assert.rejects(new NeteaseParser().parse(["song/1", "1"]), error => error instanceof TipError && expected.test(error.message))
+test("Netease distinguishes unknown songs from known songs without a full audio stream", async () => {
+  await withHttp({ json: async () => ({ code: 200, songs: [] }) }, async () => {
+    await assert.rejects(new NeteaseParser().parse(["song/1", "1"]), error => error instanceof TipError && /没有查到/.test(error.message))
+  })
+  for (const source of [null, { id: 1, code: 200, url: media, freeTrialInfo: { start: 0, end: 30 } }]) {
+    await withHttp({
+      json: async url => {
+        if (url.endsWith("/detail")) return { code: 200, songs: [{ ...neteaseSong, fee: 1 }] }
+        if (url.endsWith("/lyric")) return { lrc: { lyric: "Lyrics" } }
+        return { data: source ? [source] : [] }
+      },
+      request: async () => new Response(null, { status: 302, headers: { location: "/404/" } }),
+    }, async () => {
+      const result = await new NeteaseParser().parse(["song/1", "1"])
+      assert.equal(result.audioContents.length, 0)
+      assert.equal(result.text, "Lyrics")
+      assert.equal(result.imageContents[0].needSend, false)
     })
   }
 })
 
-test("Netease rejects non-redirect responses and unsafe media redirect schemes", async () => {
+test("Netease omits invalid audio redirects and retains valid song metadata", async () => {
   for (const [status, location] of [[200, media], [302, ""], [302, "file:///private.mp3"]]) {
     await withHttp({ json: async () => ({ code: 200, songs: [neteaseSong] }), request: async () =>
       new Response(null, { status, headers: { location } }) }, async () => {
-      await assert.rejects(new NeteaseParser().parse(["song/1", "1"]), /没有音源跳转|无效跳转/)
+      const result = await new NeteaseParser().parse(["song/1", "1"])
+      assert.equal(result.audioContents.length, 0)
+      assert.equal(result.title, neteaseSong.name)
     })
   }
+})
+
+test("Netease can obtain standard audio from the platform player and the artist avatar from song metadata", async () => {
+  await withHttp({
+    request: async () => new Response(null, { status: 403 }),
+    json: async (url, options) => {
+      if (url.endsWith("/detail")) return { code: 200, songs: [{ ...neteaseSong, artists: [{ name: "One", picUrl: picture }] }] }
+      if (url.endsWith("/lyric")) return {}
+      assert.equal(url, "https://music.163.com/api/song/enhance/player/url")
+      assert.deepEqual(options.params, { ids: "[1]", br: 128000 })
+      return { data: [{ id: 1, code: 200, url: media }] }
+    },
+  }, async () => {
+    const result = await new NeteaseParser().parse(["song/1", "1"])
+    assert.equal(result.audioContents[0].pathTask.url, media)
+    assert.equal(result.author.avatar.url, picture)
+  })
+})
+
+test("A deferred music download refreshes its signed source once without changing the track cache key", async () => {
+  const originalNow = Date.now
+  try {
+    const parser = new NeteaseParser()
+    let lookups = 0, downloads = 0
+    parser.resolveAudio = async () => media + "?source=" + ++lookups
+    parser.downloader = { downloadAudio: async (url, options) => {
+      assert.equal(url, media + "?source=2")
+      assert.equal(options.cacheKey, "netease:1")
+      downloads++
+      return "song.mp3"
+    } }
+    Date.now = () => 1000
+    await withHttp({ json: async url => url.endsWith("/detail") ? { code: 200, songs: [neteaseSong] } : {} }, async () => {
+      const result = await parser.parse(["song/1", "1"])
+      assert.equal(downloads, 0)
+      assert.equal(lookups, 1)
+      Date.now = () => 301001
+      const audio = result.audioContents[0].pathTask
+      assert.deepEqual(await Promise.all([audio.get(), audio.get()]), ["song.mp3", "song.mp3"])
+      assert.equal(lookups, 2)
+      assert.equal(downloads, 1)
+    })
+  } finally { Date.now = originalNow }
 })
 
 test("Kuwo official metadata, lower bitrate fallback, lyric and threaded comments compose a music result", async () => {

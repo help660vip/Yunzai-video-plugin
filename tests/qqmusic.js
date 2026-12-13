@@ -4,7 +4,8 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
-import { http } from "../lib/core/http.js"
+import { QQMusicClient, qqToken } from "../lib/parsers/qqmusic-client.js"
+import { QQMusicLogin } from "../lib/parsers/qqmusic-login.js"
 import { clearRegistryForTests, matchUrl, registerParser } from "../lib/core/registry.js"
 import { QQMusicParser } from "../lib/parsers/music.js"
 import {
@@ -160,6 +161,7 @@ test("QQ Music routes cover short, mid, numeric and constrained share pages", ()
   const cases = [
     ["https://c6.y.qq.com/base/fcgi-bin/u?__=R8HMYy74qYwf", "parseShort"],
     ["https://y.qq.com/n/ryqq_v2/songDetail/0039MnYb0qxYhV", "parseMid"],
+    ["https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV", "parseMid"],
     ["https://y.qq.com/n/yqq/song/000Vk1cS3DV3FI.html", "parseMid"],
     ["https://y.qq.com/n/ryqq_v2/songDetail/584161671", "parseSongId"],
     ["https://y.qq.com/n/yqq/song/584161671.html", "parseSongId"],
@@ -175,56 +177,163 @@ test("QQ Music routes cover short, mid, numeric and constrained share pages", ()
   )
 })
 
-test("QQ Music metadata stays lazy until the audio task is requested", async () => {
-  const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), "yunzai-qqmusic-parser-"))
-  const source = path.join(directory, "fixture.ogg")
-  await fs.promises.writeFile(source, Buffer.from("OggS fixture"))
-  const originalJson = http.json
-  let downloads = 0
-  const parser = new QQMusicParser()
-  parser.downloader = {
-    download: async (url, options) => {
-      downloads += 1
-      assert.equal(url, "https://media.invalid/fixture.ogg")
-      assert.equal(options.suffix, ".ogg")
-      assert.equal(options.cacheKey, "qqmusic:0039MnYb0qxYhV:source")
-      return source
-    },
-  }
-  http.json = async (url, options) => {
-    assert.equal(url, "https://parse-api.sokoko.org/api/qq/song")
-    assert.deepEqual(options.params, { music_id: "0039MnYb0qxYhV", quality: "high" })
-    return {
-      code: 200,
-      data: {
-        id: "0039MnYb0qxYhV",
-        title: "Fixture Song",
-        artist: "Fixture Artist",
-        artist_pic: "https://img.invalid/artist.jpg",
-        album: "Fixture Album",
-        cover: "https://img.invalid/cover.jpg",
-        download_url: "https://media.invalid/fixture.ogg",
-        duration_seconds: 123,
-        lyric: "fixture lyric",
-        quality: { name: "高品质" },
-        ekey: "",
-      },
-    }
-  }
+function mediaClient(file, responder) {
+  return new QQMusicClient(file, { json: async (url, options) => {
+    assert.equal(url, "https://u.y.qq.com/cgi-bin/musicu.fcg")
+    assert.equal(options.verify, true)
+    assert.equal(options.redirect, "error")
+    const { method, param } = options.body.req_0
+    return { req_0: { code: 0, data: await responder(method, param, options) } }
+  } })
+}
+
+function fixtureCredential() {
+  return { str_musicid: "10001", musickey: "fixture-key" }
+}
+
+test("account permissions, metadata, lyrics and lazy download use the official QQ Music API", async () => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "qqmusic-parser-"))
   try {
-    const result = await parser.parseMusic("0039MnYb0qxYhV")
-    assert.equal(result.contentId, "0039MnYb0qxYhV")
-    assert.equal(result.title, "Fixture Song")
-    assert.equal(result.author.name, "Fixture Artist")
+    const client = mediaClient(path.join(dir, "credential.json"), (method, param, options) => {
+      assert.match(options.headers.cookie, /qqmusic_uin=10001/)
+      if (method === "CgiGetTrackInfo") {
+        assert.deepEqual(param.ids, [123])
+        return { tracks: [{ mid: "fixtureMid", interval: 123, title: "Fixture song",
+          singer: [{ name: "A", mid: "a" }, { name: "B" }], album: { pmid: "b", title: "Album" },
+          file: { media_mid: "fileMid", size_320mp3: 8, size_128mp3: 4 } }] }
+      }
+      if (method === "GetPlayLyricInfo") return { lyric: Buffer.from("歌词").toString("base64") }
+      assert.equal(method, "UrlGetVkey")
+      if (param.filename[0].startsWith("M800")) return { midurlinfo: [{ result: 104003 }] }
+      assert.deepEqual(param.filename, ["M500fileMid.mp3"])
+      return { sip: ["https://example.invalid/", "http://ws.stream.qqmusic.qq.com/"], midurlinfo: [{ purl: "file.mp3", filename: param.filename[0] }] }
+    })
+    const parser = new QQMusicParser(client)
+    await assert.rejects(parser.parseMusic("123"), /qqlogin/)
+    await client.saveCredential(fixtureCredential(), 2)
+    let downloads = 0
+    parser.downloader = { downloadAudio: async (url, options) => {
+      assert.equal(url, "https://ws.stream.qqmusic.qq.com/file.mp3")
+      assert.equal(options.cacheKey, "qqmusic:fixtureMid:MP3 128K")
+      downloads++
+      return path.join(dir, "file.mp3")
+    } }
+    const result = await parser.parseMusic("123")
+    assert.equal(result.contentId, "fixtureMid")
+    assert.equal(result.author.name, "A、B")
+    assert.equal(result.extra.album, "Album")
+    assert.equal(result.extra.lyric, "歌词")
     assert.equal(result.audioContents[0].duration, 123)
     assert.equal(result.audioContents[0].pathTask.promise, null)
     assert.equal(downloads, 0)
-    assert.equal(await result.audioContents[0].pathTask.get(), source)
+    await result.audioContents[0].pathTask.get()
     assert.equal(downloads, 1)
+    await assert.rejects(client.songUrl({ mid: "x", file: { size_320mp3: 1 } }, await client.credential()), /当前 QQ 音乐账号无权限/)
   } finally {
-    http.json = originalJson
-    await fs.promises.rm(directory, { recursive: true, force: true })
+    await fs.promises.rm(dir, { recursive: true, force: true })
   }
+})
+
+test("persisted WX credentials refresh once under concurrent load", async () => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "qqmusic-refresh-"))
+  try {
+    const file = path.join(dir, "account.json")
+    const account = new QQMusicClient(file)
+    await account.saveCredential({ ...fixtureCredential(), keyExpiresIn: 3600, refresh_key: "fixture",
+      refresh_token: "fixture", openid: "fixture" }, 1)
+    if (process.platform !== "win32") assert.equal((await fs.promises.stat(file)).mode & 0o777, 0o600)
+    let count = 0
+    const client = mediaClient(file, (method, param) => {
+      assert.equal(method, "Login")
+      assert.equal(param.loginMode, 2)
+      assert.equal(param.str_musicid, "10001")
+      count++
+      return { musickey: "new-fixture", keyExpiresIn: 86400 }
+    })
+    const [first, second] = await Promise.all([client.credential(), client.credential()])
+    assert.equal(first.musickey, "new-fixture")
+    assert.equal(second.musickey, first.musickey)
+    assert.equal(count, 1)
+    assert.equal((await new QQMusicClient(file).credential()).musickey, first.musickey)
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true })
+  }
+})
+
+function reply({ text = "", cookies = [], headers = {} } = {}) {
+  return { ok: true, headers: { get: key => headers[key], raw: () => ({ "set-cookie": cookies }) },
+    arrayBuffer: async () => Buffer.from("89504e470d0a1a0a", "hex"), text: async () => text }
+}
+
+for (const way of ["wx", "qq"]) {
+  test(way + " QR login sends an image, exchanges the official code and saves the account", async () => {
+    const requests = []
+    const message = []
+    const type = way === "wx" ? 1 : 2
+    const client = {
+      http: { request: async (raw, options) => {
+        const url = new URL(raw)
+        requests.push(url.hostname)
+        assert.equal(options.verify, true)
+        assert.equal(options.redirect, "manual")
+        switch (url.pathname) {
+          case "/connect/qrconnect": return reply({ text: '<img src="/connect/qrcode/test">' })
+          case "/connect/qrcode/test": return reply({ headers: { "content-type": "image/jpeg" } })
+          case "/connect/l/qrconnect": return reply({ text: "window.wx_errcode=405;window.wx_code='fixture';" })
+          case "/ptqrshow": return reply({ cookies: ["qrsig=fixture; Secure"], headers: { "content-type": "image/png" } })
+          case "/ptqrlogin":
+            assert.equal(options.params.ptqrtoken, qqToken("fixture", 0))
+            return reply({ text: "ptuiCB('0','0','https://ssl.ptlogin2.graph.qq.com/check_sig','0')" })
+          case "/check_sig": return reply({ cookies: ["p_skey=fixture; Secure"] })
+          case "/oauth2.0/authorize":
+            assert.equal(options.method, "POST")
+            assert.equal(options.body.get("g_tk"), String(qqToken("fixture")))
+            return reply({ headers: { location: "https://y.qq.com/portal/wx_redirect.html?code=fixture" } })
+          default: throw new Error("unexpected URL")
+        }
+      } },
+      request: async (module, method, param, credential, comm) => {
+        assert.equal(comm.tmeLoginType, String(type))
+        assert.equal(param.code, "fixture")
+        assert.equal(method, type === 1 ? "Login" : "QQLogin")
+        return fixtureCredential()
+      },
+      saveCredential: async (value, loginType) => {
+        assert.equal(value.musickey, "fixture-key")
+        assert.equal(loginType, type)
+      },
+    }
+    await new QQMusicLogin(client, way).run({
+      sendQr: async image => assert.equal(image.toString("hex"), "89504e470d0a1a0a"),
+      sendStatus: async text => message.push(text),
+    })
+    assert.match(message.join(" "), /登录成功/)
+    assert.equal(requests.length, way === "wx" ? 3 : 4)
+  })
+}
+
+test("QR refusals and invalid authorization redirects release the session without exposing secrets", async () => {
+  const client = { http: { request: async (url) => url.endsWith("/ptqrshow") ?
+    reply({ cookies: ["qrsig=fixture; Secure"], headers: { "content-type": "image/png" } }) :
+    reply({ text: "ptuiCB('68','0','','0')" }) } }
+  const parser = new QQMusicParser(client)
+  const states = []
+  await parser.login("qq", { sendQr: () => {}, sendStatus: value => states.push(value) })
+  assert.deepEqual(states, ["已取消登录"])
+  assert.equal(parser.loginSession, null)
+  const session = new QQMusicLogin(client, "qq")
+  await assert.rejects(session.connectCode("https://example.invalid/check_sig?secret=fixture"), /跳转无效/)
+  await assert.rejects(session.connectCode("https://qzone.qq.com/check_sig?secret=fixture"), /跳转无效/)
+})
+
+test("upstream errors and media redirects keep private authorization details out of replies", async () => {
+  const c = { musicid: "10001", musickey: "fixture", login_type: 2 }
+  const client = new QQMusicClient("", { json: async () => { throw new Error("private-value") } })
+  await assert.rejects(client.track("123", c), error => /请求失败/.test(error.message) && !error.message.includes("private-value"))
+  client.http.json = async () => ({ req_0: { code: 0, data: { midurlinfo: [
+    { purl: "https://example.invalid/file.mp3?vkey=private-value" },
+  ] } } })
+  await assert.rejects(client.songUrl({ mid: "x", file: { size_320mp3: 20 } }, c), /未提供可播放音源/)
 })
 
 let failed = 0
